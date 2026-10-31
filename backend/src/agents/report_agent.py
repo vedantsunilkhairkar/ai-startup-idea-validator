@@ -131,7 +131,7 @@ Return strictly valid JSON:
                         0.25 * scores_breakdown.get("business_viability", 75)
                     )
             except Exception as e:
-                raise
+                logger.warning(f"LLM synthesis failed ({e}), constructing baseline report.")
 
         # 4. Construct Rich Visual Statistics & Chart Data for Frontend
         trends_labels = market_trends.get("labels", ["Oct 2025", "Nov 2025", "Dec 2025", "Jan 2026", "Feb 2026", "Mar 2026", "Apr 2026", "May 2026", "Jun 2026", "Jul 2026", "Aug 2026", "Sep 2026"])

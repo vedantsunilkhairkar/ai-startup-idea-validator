@@ -15,7 +15,7 @@ services:
       - key: LLM_PROVIDER
         value: gemini
       - key: STARTUP_VALIDATOR_MODEL
-        value: gemini-3.8-flash
+        value: gemini-2.0-flash
       - key: GEMINI_API_KEY
         sync: false
       - key: JWT_SECRET

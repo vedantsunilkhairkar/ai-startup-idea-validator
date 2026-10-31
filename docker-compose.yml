@@ -38,7 +38,7 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: AI-Start-Validator
       LLM_PROVIDER: gemini
-      STARTUP_VALIDATOR_MODEL: gemini-3.8-flash
+      STARTUP_VALIDATOR_MODEL: gemini-2.0-flash
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       JWT_SECRET: pitchproof-jwt-secret-key-2026-production-secure
       JWT_ALGORITHM: HS256

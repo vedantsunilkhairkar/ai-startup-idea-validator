@@ -100,7 +100,7 @@ Produce a rigorous SWOT and Risk Assessment in JSON format:
                 if "risks" in parsed:
                     risks_data = parsed["risks"]
             except Exception as e:
-                raise
+                logger.warning(f"LLM SWOT/risk analysis failed ({e}), using heuristic fallback.")
 
         return {
             "status": "success",

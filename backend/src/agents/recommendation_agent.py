@@ -89,7 +89,7 @@ Respond strictly in valid JSON format matching this schema:
                 if isinstance(parsed, dict) and "must_have" in parsed:
                     mvp_rec = parsed
             except Exception as e:
-                raise
+                logger.warning(f"LLM MVP recommendation failed ({e}), using fallback roadmap.")
 
         # Deterministic lean MVP fallback if LLM parsing encounters issues
         if not mvp_rec:

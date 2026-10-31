@@ -36,7 +36,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2):
     if provider in ["claude", "anthropic"]:
         api_key = os.getenv("ANTHROPIC_API_KEY", settings.ANTHROPIC_API_KEY)
         selected_model = model_name or os.getenv("CLAUDE_MODEL", settings.CLAUDE_MODEL)
-        if api_key:
+        if api_key and not api_key.startswith('your_'):
             try:
                 from langchain_anthropic import ChatAnthropic
                 logger.info(f"Using Anthropic Claude LLM provider: {selected_model}")
@@ -53,7 +53,10 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2):
 
     # 2. Ollama Cloud
     elif provider in ["ollama_cloud", "ollama"]:
-        api_key = os.getenv("OLLAMA_CLOUD_API_KEY", settings.OLLAMA_CLOUD_API_KEY) or "ollama"
+        api_key = os.getenv("OLLAMA_CLOUD_API_KEY", settings.OLLAMA_CLOUD_API_KEY)
+        if api_key and api_key.startswith("your_"):
+            api_key = None
+        api_key = api_key or "ollama"
         base_url = os.getenv("OLLAMA_CLOUD_BASE_URL", settings.OLLAMA_CLOUD_BASE_URL)
         selected_model = model_name or os.getenv("OLLAMA_CLOUD_MODEL", settings.OLLAMA_CLOUD_MODEL)
         try:
@@ -80,7 +83,7 @@ def get_llm(model_name: Optional[str] = None, temperature: float = 0.2):
         or os.getenv("STARTUP_VALIDATOR_MODEL", settings.STARTUP_VALIDATOR_MODEL)
     )
 
-    if api_key:
+    if api_key and not api_key.startswith('your_'):
         try:
             from langchain_google_genai import ChatGoogleGenerativeAI
             logger.info(f"Using Google Gemini LLM provider: {selected_model}")

@@ -11,7 +11,7 @@ class Settings(BaseSettings):
 
     # Google Gemini Settings
     GEMINI_API_KEY: Optional[str] = None
-    STARTUP_VALIDATOR_MODEL: str = "gemini-3.8-flash"
+    STARTUP_VALIDATOR_MODEL: str = "gemini-2.0-flash"
 
     # Anthropic Claude Settings
     ANTHROPIC_API_KEY: Optional[str] = None
