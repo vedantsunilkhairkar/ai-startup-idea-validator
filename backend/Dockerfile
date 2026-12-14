@@ -32,4 +32,4 @@ COPY scripts/ ./scripts/
 EXPOSE 8000
 
 # Start Uvicorn server
-CMD ["python", "-m", "uvicorn", "app.main:app", "--app-dir", "src", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["sh", "-c", "python -m uvicorn app.main:app --app-dir src --host 0.0.0.0 --port ${PORT:-8000}"]

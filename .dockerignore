@@ -1,0 +1,13 @@
+.git/
+.vscode/
+frontend/
+backend/.venv/
+backend/__pycache__/
+backend/.pytest_cache/
+backend/.env
+backend/reports/
+backend/package-lock.json
+**/__pycache__/
+*.pyc
+*.pyo
+.env
