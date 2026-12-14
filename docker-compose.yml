@@ -38,7 +38,7 @@ services:
       POSTGRES_PORT: 5432
       POSTGRES_DB: AI-Start-Validator
       LLM_PROVIDER: gemini
-      STARTUP_VALIDATOR_MODEL: gemini-2.0-flash
+      STARTUP_VALIDATOR_MODEL: gemini-3.8-flash
       GEMINI_API_KEY: ${GEMINI_API_KEY}
       JWT_SECRET: pitchproof-jwt-secret-key-2026-production-secure
       JWT_ALGORITHM: HS256
@@ -57,9 +57,10 @@ services:
     working_dir: /app
     volumes:
       - ./frontend:/app
+      - /app/node_modules
     environment:
       VITE_API_BASE_URL: http://localhost:8000/api
-    command: sh -c "npm install && npm run build && npx vite preview --host 0.0.0.0 --port 5173"
+    command: sh -c "npm install && npm run build && HOST=0.0.0.0 PORT=5173 node .output/server/index.mjs"
     ports:
       - "5173:5173"
     depends_on:

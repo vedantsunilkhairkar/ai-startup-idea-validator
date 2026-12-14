@@ -2,7 +2,7 @@
 
 > **Intelligent Multi-Agent Venture Intelligence Platform to Evaluate, Stress-Test & Score Startup Ideas**
 
-PitchProof is an AI-powered startup validation engine built with **FastAPI**, **LangGraph**, **MongoDB**, and a modern **React 19 / TanStack Start** frontend. It evaluates early-stage startup concepts through real-time market data, competitor intelligence, automated SWOT & feasibility analysis, a lean MVP roadmap, and an objective 0–100 viability scorecard.
+PitchProof is an AI-powered startup validation engine built with **FastAPI**, **LangGraph**, **PostgreSQL**, and a modern **React 19 / TanStack Start** frontend. It evaluates early-stage startup concepts through real-time market data, competitor intelligence, automated SWOT & feasibility analysis, a lean MVP roadmap, and an objective 0–100 viability scorecard.
 
 ---
 
@@ -14,10 +14,10 @@ PitchProof is organized into two decoupled tiers connected via REST and Server-S
 Ai-startup-idea-validator/
 ├── backend/                       # FastAPI + LangGraph 6-Agent Engine
 │   ├── src/                       # Complete backend application source code
-│   │   ├── app/                   # FastAPI application & MongoDB integration
+│   │   ├── app/                   # FastAPI application & PostgreSQL integration
 │   │   │   ├── auth/              # JWT authentication & bcrypt security
 │   │   │   ├── config.py          # App settings & environment loading
-│   │   │   ├── database.py        # MongoDB connection & collection helpers
+│   │   │   ├── database.py        # PostgreSQL connection pool & repository helpers
 │   │   │   └── main.py            # Server entrypoint & SSE streaming routes
 │   │   ├── agents/                # Specialized 6-Agent Research Squad
 │   │   │   ├── idea_agent.py      # Entity Extraction & Problem Formulation
@@ -99,7 +99,7 @@ Each submission triggers a deterministic, stateful workflow orchestrated via **L
 - **Framework**: Python 3.12, [FastAPI](https://fastapi.tiangolo.com/), [Uvicorn](https://www.uvicorn.org/)
 - **Orchestration**: [LangGraph](https://github.com/langchain-ai/langgraph), [LangChain](https://python.langchain.com/)
 - **Supported LLMs**: Google Gemini (`gemini-3.8-flash`), Anthropic Claude (`claude-3-5-sonnet-20241022`), Ollama Cloud (`llama3.3`)
-- **Database**: [MongoDB](https://www.mongodb.com/) (Async Motor Driver)
+- **Database**: [PostgreSQL](https://www.postgresql.org/) (Async `asyncpg` Driver)
 - **Auth**: JWT (`PyJWT`) + `bcrypt`
 - **Data & APIs**: Google Trends (`SerpAPI` / `pytrends`), Tavily Search API, NewsData.io
 - **Package Manager**: [`uv`](https://github.com/astral-sh/uv) or `pip`
@@ -119,7 +119,7 @@ Ensure the following tools are installed on your machine before running:
 
 1. **Python 3.11+** (Python 3.12 recommended)
 2. **Node.js 20+** or **Bun** (`curl -fsSL https://bun.sh/install | bash`)
-3. **MongoDB** service running locally at `mongodb://localhost:27017` (or MongoDB Atlas URI)
+3. **PostgreSQL** service running locally at `postgresql://postgres:vedant123@localhost:5432/AI-Start-Validator` (or remote `DATABASE_URL`)
 4. **API Keys**:
    - `GEMINI_API_KEY`: Required for LLM reasoning and agent generation (obtainable free from [Google AI Studio](https://aistudio.google.com/)).
    - `SERPAPI_API_KEY`: For live Google Trends time-series search data (from [SerpAPI](https://serpapi.com/)).
@@ -140,9 +140,9 @@ chmod +x setup.sh
 ```
 
 **What `setup.sh` handles automatically:**
-1. Verifies system prerequisites (Python 3, uv/pip, Bun/npm, MongoDB).
+1. Verifies system prerequisites (Python 3, uv/pip, Bun/npm, PostgreSQL).
 2. Generates `backend/.env` and `frontend/.env` templates if not already present.
-3. Installs backend dependencies in `.venv` and sets up MongoDB indexes.
+3. Installs backend dependencies in `.venv` and initializes PostgreSQL tables & indexes.
 4. Installs frontend dependencies using Bun or npm.
 5. Launches both backend (`http://localhost:8000`) and frontend (`http://localhost:5173`) concurrently.
 
@@ -199,7 +199,7 @@ npm run dev
 
 ## 🛡️ Administrator Accounts & Console
 
-Accounts created through the signup form always receive the `user` role. Signup requests do not accept a role, and administrator access is checked against the stored MongoDB role on every admin API request. Existing accounts without a role are backfilled as `user` during backend startup. The admin console at `/admin` includes platform usage charts, founder account activity, and searchable idea analysis records.
+Accounts created through the signup form always receive the `user` role. Signup requests do not accept a role, and administrator access is checked against the stored PostgreSQL role on every admin API request. Existing accounts without a role are backfilled as `user` during backend startup. The admin console at `/admin` includes platform usage charts, founder account activity, and searchable idea analysis records.
 
 Create a developer-managed administrator from the `backend` directory. The script prompts for the account details and password, then creates the account or promotes the matching email to `admin`:
 
@@ -208,7 +208,7 @@ cd backend
 python scripts/create_admin.py
 ```
 
-The account can also be provisioned directly in MongoDB by setting a trusted account's `role` to `"admin"` and storing a bcrypt password hash in `password_hash`. Do not set an admin role from the public signup flow.
+The account can also be provisioned directly in PostgreSQL by setting a trusted account's `role` to `'admin'` and storing a bcrypt password hash in `password_hash`. Do not set an admin role from the public signup flow.
 
 ---
 

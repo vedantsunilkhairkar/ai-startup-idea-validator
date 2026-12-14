@@ -81,27 +81,25 @@ else
     fi
 fi
 
-# MongoDB Service Verification
-echo -e "\n${YELLOW}${BOLD}[2/5] Checking MongoDB database connection...${NC}"
-MONGO_RUNNING=false
-if python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); r = s.connect_ex(('127.0.0.1', 27017)); s.close(); exit(r)" 2>/dev/null; then
-    MONGO_RUNNING=true
+# PostgreSQL Service Verification
+echo -e "\n${YELLOW}${BOLD}[2/5] Checking PostgreSQL database connection...${NC}"
+PG_RUNNING=false
+if python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); r = s.connect_ex(('127.0.0.1', 5432)); s.close(); exit(r)" 2>/dev/null; then
+    PG_RUNNING=true
 fi
 
-if [ "$MONGO_RUNNING" = true ]; then
-    echo -e "${GREEN}✓ MongoDB is running and listening on localhost:27017${NC}"
+if [ "$PG_RUNNING" = true ]; then
+    echo -e "${GREEN}✓ PostgreSQL is running and listening on localhost:5432${NC}"
 else
-    echo -e "${YELLOW}! MongoDB port 27017 is not responding. Checking mongod daemon...${NC}"
-    if command -v mongod &>/dev/null; then
-        if command -v systemctl &>/dev/null; then
-            echo -e "${YELLOW}Attempting to start mongod service via systemctl...${NC}"
-            sudo systemctl start mongod 2>/dev/null || true
-        fi
+    echo -e "${YELLOW}! PostgreSQL port 5432 is not responding. Checking postgresql service...${NC}"
+    if command -v systemctl &>/dev/null; then
+        echo -e "${YELLOW}Attempting to start postgresql service via systemctl...${NC}"
+        sudo systemctl start postgresql 2>/dev/null || true
     fi
-    if python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); r = s.connect_ex(('127.0.0.1', 27017)); s.close(); exit(r)" 2>/dev/null; then
-        echo -e "${GREEN}✓ MongoDB started successfully${NC}"
+    if python3 -c "import socket; s = socket.socket(socket.AF_INET, socket.SOCK_STREAM); r = s.connect_ex(('127.0.0.1', 5432)); s.close(); exit(r)" 2>/dev/null; then
+        echo -e "${GREEN}✓ PostgreSQL started successfully${NC}"
     else
-        echo -e "${YELLOW}! Warning: MongoDB on port 27017 is not active. Please ensure MongoDB is started if using local database.${NC}"
+        echo -e "${YELLOW}! Warning: PostgreSQL on port 5432 is not active. Please ensure PostgreSQL is started if using a local database.${NC}"
     fi
 fi
 
@@ -140,9 +138,9 @@ else
     UVICORN_CMD="${PYTHON_EXEC} -m uvicorn app.main:app --app-dir src --reload-dir src --host 0.0.0.0 --port 8000 --reload"
 fi
 
-# Initialize MongoDB schema and unique indexes
-echo -e "${CYAN}Verifying MongoDB indexes...${NC}"
-"${PYTHON_EXEC}" -c "import sys; sys.path.insert(0, 'src'); import asyncio; from app.database import setup_database; ok = asyncio.run(setup_database()); print('✓ Database indexes active' if ok else '! Database index initialization bypassed')" 2>/dev/null || echo -e "${YELLOW}! Note: MongoDB connection skipped or running remotely.${NC}"
+# Initialize PostgreSQL tables and indexes
+echo -e "${CYAN}Verifying PostgreSQL schema & indexes...${NC}"
+"${PYTHON_EXEC}" -c "import sys; sys.path.insert(0, 'src'); import asyncio; from app.database import setup_database; ok = asyncio.run(setup_database()); print('✓ PostgreSQL tables and indexes active' if ok else '! PostgreSQL schema initialization bypassed')" 2>/dev/null || echo -e "${YELLOW}! Note: PostgreSQL connection skipped or running remotely.${NC}"
 
 # ------------------------------------------------------------------------------
 # STEP 3: Setup Frontend Dependencies & Configuration

@@ -3,6 +3,7 @@
 import logging
 from typing import List, Dict, Any
 from app.config import settings
+from utils.llm import clean_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -14,10 +15,11 @@ def search_competitors(query: str, max_results: int = 5) -> List[Dict[str, str]]
     search_prompt = f"{query} competitors alternatives companies startups"
 
     # 1. Tavily Search API
-    if settings.TAVILY_API_KEY:
+    tavily_key = clean_api_key(settings.TAVILY_API_KEY)
+    if tavily_key:
         try:
             from tavily import TavilyClient
-            client = TavilyClient(api_key=settings.TAVILY_API_KEY)
+            client = TavilyClient(api_key=tavily_key)
             response = client.search(query=search_prompt, max_results=max_results, search_depth="basic")
             results = []
             for item in response.get("results", []):
@@ -33,12 +35,13 @@ def search_competitors(query: str, max_results: int = 5) -> List[Dict[str, str]]
             logger.warning(f"Tavily search failed ({e}). Falling back to SerpAPI/DuckDuckGo...")
 
     # 2. SerpAPI
-    if settings.SERPAPI_API_KEY:
+    serpapi_key = clean_api_key(settings.SERPAPI_API_KEY)
+    if serpapi_key:
         try:
             import requests
             resp = requests.get(
                 "https://serpapi.com/search",
-                params={"q": search_prompt, "api_key": settings.SERPAPI_API_KEY, "num": max_results},
+                params={"q": search_prompt, "api_key": serpapi_key, "num": max_results},
                 timeout=5
             )
             if resp.status_code == 200:
@@ -59,7 +62,7 @@ def search_competitors(query: str, max_results: int = 5) -> List[Dict[str, str]]
     try:
         from duckduckgo_search import DDGS
         results = []
-        with DDGS() as ddgs:
+        with DDGS(timeout=8) as ddgs:
             raw_results = list(ddgs.text(search_prompt, max_results=max_results))
             for item in raw_results:
                 results.append({

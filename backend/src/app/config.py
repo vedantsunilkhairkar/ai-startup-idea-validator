@@ -2,6 +2,7 @@
 
 import os
 from typing import Optional
+from urllib.parse import quote_plus
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,7 +12,7 @@ class Settings(BaseSettings):
 
     # Google Gemini Settings
     GEMINI_API_KEY: Optional[str] = None
-    STARTUP_VALIDATOR_MODEL: str = "gemini-2.0-flash"
+    STARTUP_VALIDATOR_MODEL: str = "gemini-3.8-flash"
 
     # Anthropic Claude Settings
     ANTHROPIC_API_KEY: Optional[str] = None
@@ -34,8 +35,19 @@ class Settings(BaseSettings):
     @property
     def postgres_dsn(self) -> str:
         if self.DATABASE_URL:
-            return self.DATABASE_URL
-        return f"postgresql://{self.POSTGRES_USER}:{self.POSTGRES_PASSWORD}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
+            dsn = self.DATABASE_URL.strip()
+            if dsn.startswith("postgres://"):
+                dsn = "postgresql://" + dsn[len("postgres://"):]
+            if (
+                "sslmode=" not in dsn
+                and any(host in dsn for host in ("render.com", "neon.tech", "supabase.co", "railway.app"))
+            ):
+                sep = "&" if "?" in dsn else "?"
+                dsn = f"{dsn}{sep}sslmode=require"
+            return dsn
+        user = quote_plus(self.POSTGRES_USER)
+        password = quote_plus(self.POSTGRES_PASSWORD)
+        return f"postgresql://{user}:{password}@{self.POSTGRES_HOST}:{self.POSTGRES_PORT}/{self.POSTGRES_DB}"
 
     # Authentication (JWT & bcrypt)
     JWT_SECRET: str = "ai-startup-validator-jwt-secret-key-2026"

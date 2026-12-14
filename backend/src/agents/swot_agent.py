@@ -3,7 +3,7 @@
 import json
 import logging
 from typing import Dict, Any, List
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 
 logger = logging.getLogger(__name__)
 
@@ -89,16 +89,15 @@ Produce a rigorous SWOT and Risk Assessment in JSON format:
 }}
 """
                 response = self.llm.invoke(prompt)
-                content = extract_text(response.content if hasattr(response, "content") else str(response))
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0].strip()
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0].strip()
-                parsed = json.loads(content)
-                if "swot" in parsed:
-                    swot_data = parsed["swot"]
-                if "risks" in parsed:
-                    risks_data = parsed["risks"]
+                parsed = parse_llm_json(response.content if hasattr(response, "content") else response)
+                if isinstance(parsed, dict):
+                    swot_raw = parsed.get("swot")
+                    if isinstance(swot_raw, dict):
+                        for key in ("strengths", "weaknesses", "opportunities", "threats"):
+                            if isinstance(swot_raw.get(key), list) and swot_raw[key]:
+                                swot_data[key] = swot_raw[key]
+                    if isinstance(parsed.get("risks"), list) and parsed["risks"]:
+                        risks_data = parsed["risks"]
             except Exception as e:
                 logger.warning(f"LLM SWOT/risk analysis failed ({e}), using heuristic fallback.")
 

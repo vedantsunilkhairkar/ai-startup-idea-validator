@@ -17,6 +17,7 @@ from app.config import settings
 from utils.logger import setup_logging, RequestResponseLoggingMiddleware
 from app.database import (
     check_db_connection,
+    close_pool,
     setup_database,
     ValidationsRepository,
     format_doc
@@ -41,6 +42,7 @@ async def lifespan(app: FastAPI):
     logger.info("✨ Backend services, PostgreSQL & LangGraph pipeline ready to accept traffic.")
     yield
     # Shutdown
+    await close_pool()
     logger.info("🛑 Shutting down AI Startup Idea Validator Backend...")
 
 

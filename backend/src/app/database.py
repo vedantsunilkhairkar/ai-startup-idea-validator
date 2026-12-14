@@ -4,7 +4,8 @@ import asyncio
 import json
 import logging
 import uuid
-from datetime import datetime, timezone
+import weakref
+from datetime import datetime, timedelta, timezone
 from typing import Optional, Dict, Any, List
 
 import asyncpg
@@ -13,23 +14,80 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 pool: Optional[asyncpg.Pool] = None
+_pool_loop: Optional[asyncio.AbstractEventLoop] = None
+_loop_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
+
+_UPDATABLE_USER_COLUMNS = frozenset({"name", "email", "password_hash", "role", "last_login_at"})
+
+
+def _get_loop_lock(loop: asyncio.AbstractEventLoop) -> asyncio.Lock:
+    lock = _loop_locks.get(loop)
+    if lock is None:
+        lock = asyncio.Lock()
+        _loop_locks[loop] = lock
+    return lock
+
+
+async def close_pool() -> None:
+    """Close the global asyncpg connection pool if open on the current event loop."""
+    global pool, _pool_loop
+    if pool is None:
+        _pool_loop = None
+        return
+
+    current_loop = asyncio.get_running_loop()
+    try:
+        if _pool_loop is current_loop and not current_loop.is_closed() and not pool._closed:
+            await pool.close()
+        else:
+            pool.terminate()
+    except Exception as e:
+        logger.debug(f"Error closing PostgreSQL pool: {e}")
+    finally:
+        pool = None
+        _pool_loop = None
 
 
 async def get_pool() -> Optional[asyncpg.Pool]:
-    """Get or create the global asyncpg connection pool."""
-    global pool
-    if pool is None or pool._closed:
-        try:
-            pool = await asyncpg.create_pool(
-                dsn=settings.postgres_dsn,
-                min_size=2,
-                max_size=10,
-                command_timeout=10,
-            )
-        except Exception as e:
-            logger.error(f"Failed to create asyncpg connection pool: {e}")
-            return None
-    return pool
+    """Get or create the global asyncpg connection pool for the active event loop."""
+    global pool, _pool_loop
+    current_loop = asyncio.get_running_loop()
+    lock = _get_loop_lock(current_loop)
+
+    async with lock:
+        pool_invalid = (
+            pool is None
+            or pool._closed
+            or _pool_loop is None
+            or _pool_loop.is_closed()
+            or _pool_loop is not current_loop
+        )
+        if pool_invalid:
+            if pool is not None:
+                try:
+                    if _pool_loop is current_loop and not pool._closed:
+                        await pool.close()
+                    else:
+                        pool.terminate()
+                except Exception:
+                    pass
+                pool = None
+                _pool_loop = None
+
+            try:
+                pool = await asyncpg.create_pool(
+                    dsn=settings.postgres_dsn,
+                    min_size=2,
+                    max_size=10,
+                    command_timeout=10,
+                )
+                _pool_loop = current_loop
+            except Exception as e:
+                logger.error(f"Failed to create asyncpg connection pool: {e}")
+                pool = None
+                _pool_loop = None
+                return None
+        return pool
 
 
 async def check_db_connection() -> bool:
@@ -102,12 +160,21 @@ async def setup_database() -> bool:
         return False
 
 
-def _to_json_str(val: Any) -> str:
+def _to_json_str(val: Any, default: str = "{}") -> str:
     if isinstance(val, (dict, list)):
         return json.dumps(val)
     if val is None:
-        return "{}"
+        return default
     return str(val)
+
+
+def _coerce_score(val: Any, default: int = 70) -> int:
+    if val is None:
+        return default
+    try:
+        return int(round(float(val)))
+    except (TypeError, ValueError):
+        return default
 
 
 def _row_to_dict(row: asyncpg.Record) -> Dict[str, Any]:
@@ -172,21 +239,42 @@ class UsersRepository:
         return user_id
 
     @staticmethod
-    async def update_one(filter_dict: Dict[str, Any], update_dict: Dict[str, Any]):
+    async def update_one(filter_dict: Dict[str, Any], update_dict: Dict[str, Any]) -> None:
         p = await get_pool()
         if not p:
             return
         sets = update_dict.get("$set", {})
-        user_id = str(filter_dict.get("id") or filter_dict.get("_id", ""))
-        email = filter_dict.get("email")
+        if not sets:
+            return
 
+        invalid_cols = set(sets.keys()) - _UPDATABLE_USER_COLUMNS
+        if invalid_cols:
+            raise ValueError(f"Unsupported user update columns: {sorted(invalid_cols)}")
+
+        user_id = str(filter_dict.get("id") or filter_dict.get("_id") or "")
+        email = filter_dict.get("email")
+        if not user_id and not email:
+            return
+
+        assignments = []
+        values: List[Any] = []
+        for idx, (col, val) in enumerate(sets.items(), start=1):
+            if col == "email" and isinstance(val, str):
+                val = val.lower()
+            assignments.append(f"{col} = ${idx}")
+            values.append(val)
+
+        where_idx = len(values) + 1
+        if user_id:
+            where_clause = f"id = ${where_idx}"
+            values.append(user_id)
+        else:
+            where_clause = f"email = ${where_idx}"
+            values.append(str(email).lower())
+
+        query = f"UPDATE users SET {', '.join(assignments)} WHERE {where_clause}"
         async with p.acquire() as conn:
-            if user_id:
-                for k, v in sets.items():
-                    await conn.execute(f"UPDATE users SET {k} = $1 WHERE id = $2", v, user_id)
-            elif email:
-                for k, v in sets.items():
-                    await conn.execute(f"UPDATE users SET {k} = $1 WHERE email = $2", v, email.lower())
+            await conn.execute(query, *values)
 
     @staticmethod
     async def count_documents(filter_dict: Optional[Dict[str, Any]] = None) -> int:
@@ -274,24 +362,24 @@ class ValidationsRepository:
                 """,
                 val_id,
                 doc.get("user_id"),
-                doc.get("title", "Untitled Venture"),
-                doc.get("idea", ""),
-                doc.get("target_audience", ""),
-                doc.get("industry", ""),
-                _to_json_str(doc.get("constraints", [])),
-                doc.get("validation_score", 70),
-                doc.get("launch_readiness_verdict", "Requires Refinement"),
-                _to_json_str(doc.get("scores_breakdown", {})),
-                _to_json_str(doc.get("idea_extraction", {})),
-                _to_json_str(doc.get("market_trends", {})),
-                _to_json_str(doc.get("news_headlines", [])),
-                _to_json_str(doc.get("competitors", [])),
-                _to_json_str(doc.get("swot_analysis", {})),
-                _to_json_str(doc.get("mvp_recommendation", {})),
-                _to_json_str(doc.get("risks", [])),
-                _to_json_str(doc.get("visual_statistics", {})),
-                _to_json_str(doc.get("report", {})),
-                _to_json_str(doc.get("errors", [])),
+                doc.get("title") or "Untitled Venture",
+                doc.get("idea") or "",
+                doc.get("target_audience") or "",
+                doc.get("industry") or "",
+                _to_json_str(doc.get("constraints"), default="[]"),
+                _coerce_score(doc.get("validation_score"), default=70),
+                doc.get("launch_readiness_verdict") or "Requires Refinement",
+                _to_json_str(doc.get("scores_breakdown"), default="{}"),
+                _to_json_str(doc.get("idea_extraction"), default="{}"),
+                _to_json_str(doc.get("market_trends"), default="{}"),
+                _to_json_str(doc.get("news_headlines"), default="[]"),
+                _to_json_str(doc.get("competitors"), default="[]"),
+                _to_json_str(doc.get("swot_analysis"), default="{}"),
+                _to_json_str(doc.get("mvp_recommendation"), default="{}"),
+                _to_json_str(doc.get("risks"), default="[]"),
+                _to_json_str(doc.get("visual_statistics"), default="{}"),
+                _to_json_str(doc.get("report"), default="{}"),
+                _to_json_str(doc.get("errors"), default="[]"),
                 created_at,
             )
         return val_id
@@ -343,7 +431,10 @@ class ValidationsRepository:
                 "DELETE FROM validations WHERE id = $1 AND user_id = $2",
                 str(val_id), str(user_id)
             )
-            return res.endswith("1")
+            try:
+                return int(res.split()[-1]) > 0
+            except (ValueError, IndexError):
+                return False
 
     @staticmethod
     async def count_documents(since: Optional[datetime] = None, query: str = "") -> int:
@@ -370,8 +461,6 @@ class ValidationsRepository:
         if not p:
             return {}
         now = datetime.now(timezone.utc)
-        seven_days_ago = now - asyncio.get_event_loop().time() if False else now
-        from datetime import timedelta
         seven_days_ago = now - timedelta(days=7)
         thirty_days_ago = now - timedelta(days=30)
 
@@ -385,10 +474,10 @@ class ValidationsRepository:
                 thirty_days_ago
             ) or 0
 
-            # Daily validations for last 14 days
+            # Daily validations for last 14 days (bucketed in UTC)
             daily_rows = await conn.fetch(
                 """
-                SELECT TO_CHAR(created_at, 'YYYY-MM-DD') AS day, COUNT(*) AS count
+                SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*) AS count
                 FROM validations
                 WHERE created_at >= $1
                 GROUP BY day

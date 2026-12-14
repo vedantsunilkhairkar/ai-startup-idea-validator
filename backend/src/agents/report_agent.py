@@ -3,9 +3,24 @@
 import json
 import logging
 from typing import Dict, Any, List
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 
 logger = logging.getLogger(__name__)
+
+
+def _compute_verdict(score: int) -> str:
+    if score >= 75:
+        return "Ready to Launch"
+    if score >= 55:
+        return "Requires Refinement"
+    return "High Risk / Pivot Advised"
+
+
+def _clamp_score(val: Any, default: int) -> int:
+    try:
+        return min(100, max(0, int(round(float(val)))))
+    except (TypeError, ValueError):
+        return default
 
 
 class ReportAgent:
@@ -55,12 +70,7 @@ class ReportAgent:
         }
 
         # 2. Launch Verdict
-        if overall_score >= 75:
-            verdict = "Ready to Launch"
-        elif overall_score >= 55:
-            verdict = "Requires Refinement"
-        else:
-            verdict = "High Risk / Pivot Advised"
+        verdict = _compute_verdict(overall_score)
 
         # 3. Recommendations & Executive Summary
         exec_summary = (
@@ -108,28 +118,31 @@ Return strictly valid JSON:
 }}
 """
                 response = self.llm.invoke(prompt)
-                content = extract_text(response.content if hasattr(response, "content") else str(response))
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0].strip()
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0].strip()
-                parsed = json.loads(content)
-                if "executive_summary" in parsed:
-                    exec_summary = parsed["executive_summary"]
-                if "strengths" in parsed:
-                    strengths = parsed["strengths"]
-                if "weaknesses" in parsed:
-                    weaknesses = parsed["weaknesses"]
-                if "recommendations" in parsed:
-                    recommendations = parsed["recommendations"]
-                if "scores_breakdown" in parsed:
-                    scores_breakdown = parsed["scores_breakdown"]
-                    overall_score = round(
-                        0.30 * scores_breakdown.get("market_demand", 70) +
-                        0.25 * scores_breakdown.get("feasibility", 70) +
-                        0.20 * scores_breakdown.get("competition_barrier", 65) +
-                        0.25 * scores_breakdown.get("business_viability", 75)
-                    )
+                parsed = parse_llm_json(response.content if hasattr(response, "content") else response)
+                if isinstance(parsed, dict):
+                    if isinstance(parsed.get("executive_summary"), str) and parsed["executive_summary"].strip():
+                        exec_summary = parsed["executive_summary"].strip()
+                    if isinstance(parsed.get("strengths"), list) and parsed["strengths"]:
+                        strengths = parsed["strengths"]
+                    if isinstance(parsed.get("weaknesses"), list) and parsed["weaknesses"]:
+                        weaknesses = parsed["weaknesses"]
+                    if isinstance(parsed.get("recommendations"), list) and parsed["recommendations"]:
+                        recommendations = parsed["recommendations"]
+                    if isinstance(parsed.get("scores_breakdown"), dict):
+                        sb = parsed["scores_breakdown"]
+                        scores_breakdown = {
+                            "market_demand": _clamp_score(sb.get("market_demand"), market_demand_score),
+                            "feasibility": _clamp_score(sb.get("feasibility"), feasibility_score),
+                            "competition_barrier": _clamp_score(sb.get("competition_barrier"), competition_score),
+                            "business_viability": _clamp_score(sb.get("business_viability"), business_viability_score),
+                        }
+                        overall_score = round(
+                            0.30 * scores_breakdown["market_demand"] +
+                            0.25 * scores_breakdown["feasibility"] +
+                            0.20 * scores_breakdown["competition_barrier"] +
+                            0.25 * scores_breakdown["business_viability"]
+                        )
+                        verdict = _compute_verdict(overall_score)
             except Exception as e:
                 logger.warning(f"LLM synthesis failed ({e}), constructing baseline report.")
 

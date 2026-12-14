@@ -4,6 +4,7 @@ import logging
 import requests
 from typing import List, Dict, Any
 from app.config import settings
+from utils.llm import clean_api_key
 
 logger = logging.getLogger(__name__)
 
@@ -14,11 +15,12 @@ def fetch_market_news(query: str, page_size: int = 5) -> List[Dict[str, Any]]:
     Falls back to web search if keys are not configured.
     """
     # 1. Try NewsData.io if configured
-    if settings.NEWSDATA_API_KEY:
+    newsdata_key = clean_api_key(settings.NEWSDATA_API_KEY)
+    if newsdata_key:
         try:
             url = "https://newsdata.io/api/1/latest"
             params = {
-                "apikey": settings.NEWSDATA_API_KEY,
+                "apikey": newsdata_key,
                 "q": query,
                 "language": "en"
             }
@@ -41,7 +43,8 @@ def fetch_market_news(query: str, page_size: int = 5) -> List[Dict[str, Any]]:
             logger.warning(f"NewsData.io request failed ({e}). Trying next provider...")
 
     # 2. Try News API if configured
-    if settings.NEWS_API_KEY:
+    news_api_key = clean_api_key(settings.NEWS_API_KEY)
+    if news_api_key:
         try:
             url = "https://newsapi.org/v2/everything"
             params = {
@@ -49,7 +52,7 @@ def fetch_market_news(query: str, page_size: int = 5) -> List[Dict[str, Any]]:
                 "sortBy": "relevancy",
                 "pageSize": page_size,
                 "language": "en",
-                "apiKey": settings.NEWS_API_KEY
+                "apiKey": news_api_key
             }
             resp = requests.get(url, params=params, timeout=5)
             if resp.status_code == 200:
@@ -73,7 +76,7 @@ def fetch_market_news(query: str, page_size: int = 5) -> List[Dict[str, Any]]:
     try:
         from duckduckgo_search import DDGS
         results = []
-        with DDGS() as ddgs:
+        with DDGS(timeout=8) as ddgs:
             news_items = list(ddgs.news(keywords=f"{query} startup industry trends", max_results=page_size))
             for item in news_items:
                 results.append({

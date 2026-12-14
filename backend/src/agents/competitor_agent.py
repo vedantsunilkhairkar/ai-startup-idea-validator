@@ -3,7 +3,7 @@
 import json
 import logging
 from typing import Dict, Any, List
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 from utils.search_tool import search_competitors
 
 logger = logging.getLogger(__name__)
@@ -58,17 +58,7 @@ Return strictly a JSON array of competitor objects in this format:
 Note: feature_breadth, ux_focus, and price_accessibility should each be an integer from 0 to 100 assessing that competitor's product depth, design polish, and affordability.
 """
                 response = self.llm.invoke(prompt)
-                content = extract_text(response.content if hasattr(response, "content") else str(response))
-                content = content.strip()
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0].strip()
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0].strip()
-                start_idx = content.find("[")
-                end_idx = content.rfind("]")
-                if start_idx != -1 and end_idx != -1:
-                    content = content[start_idx:end_idx + 1]
-                parsed = json.loads(content)
+                parsed = parse_llm_json(response.content if hasattr(response, "content") else response, expect_array=True)
                 if isinstance(parsed, list):
                     competitors = parsed
             except Exception as e:

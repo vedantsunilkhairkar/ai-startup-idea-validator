@@ -7,13 +7,15 @@ from datetime import datetime
 from typing import List, Dict, Any
 import requests
 from app.config import settings
+from utils.llm import clean_api_key, get_llm, parse_llm_json
 
 logger = logging.getLogger(__name__)
 
 
 def _query_serpapi_trends(keyword: str, timeframe: str = "today 12-m") -> Dict[str, Any] | None:
     """Queries live Google Trends timeseries data via SerpAPI."""
-    if not settings.SERPAPI_API_KEY:
+    serpapi_key = clean_api_key(settings.SERPAPI_API_KEY)
+    if not serpapi_key:
         return None
 
     try:
@@ -22,7 +24,7 @@ def _query_serpapi_trends(keyword: str, timeframe: str = "today 12-m") -> Dict[s
             params={
                 "engine": "google_trends",
                 "q": keyword,
-                "api_key": settings.SERPAPI_API_KEY,
+                "api_key": serpapi_key,
                 "date": timeframe,
             },
             timeout=8,
@@ -158,9 +160,9 @@ def _query_pytrends(keyword: str, timeframe: str = "today 12-m") -> Dict[str, An
 def _estimate_trends_with_ai(keyword: str) -> Dict[str, Any] | None:
     """Uses LLM to perform deep market trajectory estimation for unlisted or emerging keywords."""
     try:
-        from app.llm import get_llm
-
         llm = get_llm(temperature=0.2)
+        if not llm:
+            return None
         now = datetime.now()
         month_names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
         current_m = now.month
@@ -179,13 +181,7 @@ Return ONLY a valid JSON object matching:
 }}
 """
         resp = llm.invoke(prompt)
-        text = resp.content.strip() if hasattr(resp, "content") else str(resp).strip()
-        if "```json" in text:
-            text = text.split("```json")[1].split("```")[0].strip()
-        elif "```" in text:
-            text = text.split("```")[1].split("```")[0].strip()
-
-        parsed = json.loads(text)
+        parsed = parse_llm_json(resp.content if hasattr(resp, "content") else resp)
         points = parsed.get("data_points", [])
         if len(points) == 12:
             points = [max(5, min(100, int(p))) for p in points]

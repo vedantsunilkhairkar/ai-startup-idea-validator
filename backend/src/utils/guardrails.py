@@ -15,7 +15,7 @@ import re
 import json
 import logging
 from typing import Tuple
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 
 logger = logging.getLogger(__name__)
 
@@ -198,13 +198,8 @@ or
 """
     try:
         response = llm.invoke(prompt)
-        content = extract_text(response.content if hasattr(response, "content") else str(response))
-        if "```json" in content:
-            content = content.split("```json")[1].split("```")[0].strip()
-        elif "```" in content:
-            content = content.split("```")[1].split("```")[0].strip()
-        data = json.loads(content)
-        if not data.get("is_valid", True):
+        data = parse_llm_json(response.content if hasattr(response, "content") else response)
+        if isinstance(data, dict) and not data.get("is_valid", True):
             reason = data.get("reason") or "Input does not describe a valid startup idea or business concept."
             return False, reason
     except Exception as e:

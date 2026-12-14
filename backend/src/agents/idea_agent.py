@@ -3,7 +3,7 @@
 import json
 import logging
 from typing import Dict, Any, List
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 from state.schema import IdeaExtraction
 
 logger = logging.getLogger(__name__)
@@ -54,17 +54,12 @@ Extract the following in strictly valid JSON format:
         if self.llm:
             try:
                 response = self.llm.invoke(prompt)
-                content = extract_text(response.content if hasattr(response, "content") else str(response))
-                # Clean code blocks
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0].strip()
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0].strip()
-                parsed = json.loads(content)
-                return {
-                    "status": "success",
-                    "data": parsed
-                }
+                parsed = parse_llm_json(response.content if hasattr(response, "content") else response)
+                if isinstance(parsed, dict):
+                    return {
+                        "status": "success",
+                        "data": parsed
+                    }
             except Exception as e:
                 logger.warning(f"LLM idea extraction failed ({e}), using heuristic fallback.")
 

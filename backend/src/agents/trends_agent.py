@@ -3,7 +3,7 @@
 import json
 import logging
 from typing import Dict, Any
-from utils.llm import get_llm, extract_text
+from utils.llm import get_llm, parse_llm_json
 from utils.trends_tool import get_trends_interest
 from utils.news_tool import fetch_market_news
 
@@ -56,13 +56,9 @@ Synthesize a concise market assessment in JSON format:
 }}
 """
                 response = self.llm.invoke(prompt)
-                content = extract_text(response.content if hasattr(response, "content") else str(response))
-                if "```json" in content:
-                    content = content.split("```json")[1].split("```")[0].strip()
-                elif "```" in content:
-                    content = content.split("```")[1].split("```")[0].strip()
-                parsed = json.loads(content)
-                market_analysis.update(parsed)
+                parsed = parse_llm_json(response.content if hasattr(response, "content") else response)
+                if isinstance(parsed, dict):
+                    market_analysis.update(parsed)
             except Exception as e:
                 logger.warning(f"LLM market analysis failed ({e}), keeping base analysis.")
 
