@@ -7,10 +7,10 @@ function resolveApiBaseUrl(): string {
   const raw = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "");
   if (!raw) {
     if (typeof window !== "undefined" && !["localhost", "127.0.0.1"].includes(window.location.hostname)) {
-      return "https://ai-startup-validator-api-8sfe.onrender.com/api";
+      return "https://ai-startup-idea-validator-2-t1ml.onrender.com/api";
     }
     return import.meta.env.PROD
-      ? "https://ai-startup-validator-api-8sfe.onrender.com/api"
+      ? "https://ai-startup-idea-validator-2-t1ml.onrender.com/api"
       : "http://localhost:8000/api";
   }
   return raw.endsWith("/api") ? raw : `${raw}/api`;

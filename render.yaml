@@ -50,4 +50,4 @@ services:
     startCommand: "HOST=0.0.0.0 node .output/server/index.mjs"
     envVars:
       - key: VITE_API_BASE_URL
-        value: https://ai-startup-validator-api-8sfe.onrender.com/api
+        value: https://ai-startup-idea-validator-2-t1ml.onrender.com/api
