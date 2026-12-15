@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 
 pool: Optional[asyncpg.Pool] = None
 _pool_loop: Optional[asyncio.AbstractEventLoop] = None
+_schema_initialized: bool = False
 _loop_locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
 
 _UPDATABLE_USER_COLUMNS = frozenset({"name", "email", "password_hash", "role", "last_login_at"})
@@ -30,7 +31,7 @@ def _get_loop_lock(loop: asyncio.AbstractEventLoop) -> asyncio.Lock:
 
 async def close_pool() -> None:
     """Close the global asyncpg connection pool if open on the current event loop."""
-    global pool, _pool_loop
+    global pool, _pool_loop, _schema_initialized
     if pool is None:
         _pool_loop = None
         return
@@ -46,14 +47,16 @@ async def close_pool() -> None:
     finally:
         pool = None
         _pool_loop = None
+        _schema_initialized = False
 
 
 async def get_pool() -> Optional[asyncpg.Pool]:
     """Get or create the global asyncpg connection pool for the active event loop."""
-    global pool, _pool_loop
+    global pool, _pool_loop, _schema_initialized
     current_loop = asyncio.get_running_loop()
     lock = _get_loop_lock(current_loop)
 
+    created_new_pool = False
     async with lock:
         pool_invalid = (
             pool is None
@@ -82,12 +85,17 @@ async def get_pool() -> Optional[asyncpg.Pool]:
                     command_timeout=10,
                 )
                 _pool_loop = current_loop
+                created_new_pool = True
             except Exception as e:
                 logger.error(f"Failed to create asyncpg connection pool: {e}")
                 pool = None
                 _pool_loop = None
                 return None
-        return pool
+        active_pool = pool
+
+    if (created_new_pool or not _schema_initialized) and active_pool is not None:
+        await _ensure_schema(active_pool)
+    return active_pool
 
 
 async def check_db_connection() -> bool:
@@ -104,12 +112,12 @@ async def check_db_connection() -> bool:
         return False
 
 
-async def setup_database() -> bool:
-    """Initializes PostgreSQL tables and indexes."""
+async def _ensure_schema(p: asyncpg.Pool) -> bool:
+    """Create required PostgreSQL tables and indexes once per runtime if missing."""
+    global _schema_initialized
+    if _schema_initialized:
+        return True
     try:
-        p = await get_pool()
-        if p is None:
-            return False
         async with p.acquire() as conn:
             # Create users table
             await conn.execute("""
@@ -153,11 +161,22 @@ async def setup_database() -> bool:
                 CREATE INDEX IF NOT EXISTS idx_validations_user_created ON validations(user_id, created_at DESC);
                 CREATE INDEX IF NOT EXISTS idx_validations_created_at ON validations(created_at DESC);
             """)
+        _schema_initialized = True
         logger.info("PostgreSQL tables and indexes successfully initialized.")
         return True
     except Exception as e:
         logger.warning(f"Database setup error: {e}")
         return False
+
+
+async def setup_database() -> bool:
+    """Initializes PostgreSQL tables and indexes."""
+    global _schema_initialized
+    _schema_initialized = False
+    p = await get_pool()
+    if p is None:
+        return False
+    return await _ensure_schema(p)
 
 
 def _to_json_str(val: Any, default: str = "{}") -> str:

@@ -35,6 +35,7 @@ function Auth() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const { user: currentUser, isAuthenticated, login, register } = useAuth();
@@ -70,6 +71,7 @@ function Auth() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     submitted.current = true;
+    setErrorMsg(null);
     setLoading(true);
 
     try {
@@ -99,13 +101,18 @@ function Auth() {
         navigate({ to: "/workspace" });
       }
     } catch (err: any) {
-      toast.error(err.message || "Authentication failed. Please check your credentials.");
+      const msg = err?.message || "Authentication failed. Please check your credentials.";
+      setErrorMsg(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }
   };
 
-  const toggleMode = () => setMode(mode === "in" ? "up" : "in");
+  const toggleMode = () => {
+    setErrorMsg(null);
+    setMode(mode === "in" ? "up" : "in");
+  };
 
   return (
     <main className="min-h-screen overflow-hidden bg-background text-foreground">
@@ -193,6 +200,14 @@ function Auth() {
               Password
               <span className="relative block"><LockKeyhole className="absolute left-4 top-1/2 size-[18px] -translate-y-1/2 text-muted-foreground" /><input required type={show ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={mode === "in" ? "Enter your password" : "Create a password"} className={`${field} pl-11 pr-12`} aria-label="Password" disabled={loading} /><button type="button" onClick={() => setShow(!show)} className="absolute inset-y-0 right-3 flex items-center px-1 text-muted-foreground transition-colors hover:text-primary" aria-label={show ? "Hide password" : "Show password"} disabled={loading}>{show ? <EyeOff className="size-[18px]" /> : <Eye className="size-[18px]" />}</button></span>
             </label>
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive"
+              >
+                {errorMsg}
+              </div>
+            )}
             <button type="submit" disabled={loading} className="mt-2 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-primary py-3.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:-translate-y-0.5 hover:bg-primary/90 disabled:opacity-50">
               {loading && <Loader2 className="size-4 animate-spin" />}
               {mode === "in" ? loading ? "Signing in..." : "Sign in" : loading ? "Creating account..." : "Create account"}

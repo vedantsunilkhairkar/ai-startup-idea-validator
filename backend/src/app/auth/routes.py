@@ -1,9 +1,10 @@
 """Authentication API routes: Registration, Login, and User Profile."""
 
 from datetime import datetime, timezone
+import asyncpg
 from fastapi import APIRouter, HTTPException, status, Depends
 from pydantic import BaseModel, Field
-from app.database import UsersRepository
+from app.database import UsersRepository, get_pool
 from app.auth.security import hash_password, verify_password, create_access_token, get_current_user
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -28,8 +29,22 @@ class AuthResponse(BaseModel):
 
 @router.post("/register", response_model=AuthResponse)
 async def register(req: RegisterRequest):
+    if await get_pool() is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection is unavailable. Please check PostgreSQL / DATABASE_URL configuration."
+        )
+
+    clean_email = req.email.strip().lower()
+    clean_name = req.name.strip()
+    if not clean_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Full name cannot be empty."
+        )
+
     # Check for existing email
-    existing = await UsersRepository.find_one({"email": req.email.lower()})
+    existing = await UsersRepository.find_one({"email": clean_email})
     if existing:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -38,19 +53,25 @@ async def register(req: RegisterRequest):
 
     now = datetime.now(timezone.utc)
     user_doc = {
-        "name": req.name,
-        "email": req.email.lower(),
+        "name": clean_name,
+        "email": clean_email,
         "password_hash": hash_password(req.password),
         "role": "user",
         "created_at": now,
         "last_login_at": now,
     }
-    user_id = await UsersRepository.insert_one(user_doc)
+    try:
+        user_id = await UsersRepository.insert_one(user_doc)
+    except asyncpg.UniqueViolationError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="An account with this email address already exists."
+        )
 
     token = create_access_token(data={
         "sub": user_id,
-        "email": req.email.lower(),
-        "name": req.name,
+        "email": clean_email,
+        "name": clean_name,
         "role": "user",
     })
 
@@ -59,8 +80,8 @@ async def register(req: RegisterRequest):
         "token_type": "bearer",
         "user": {
             "id": user_id,
-            "name": req.name,
-            "email": req.email.lower(),
+            "name": clean_name,
+            "email": clean_email,
             "role": "user",
         }
     }
@@ -68,7 +89,14 @@ async def register(req: RegisterRequest):
 
 @router.post("/login", response_model=AuthResponse)
 async def login(req: LoginRequest):
-    user = await UsersRepository.find_one({"email": req.email.lower()})
+    if await get_pool() is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Database connection is unavailable. Please check PostgreSQL / DATABASE_URL configuration."
+        )
+
+    clean_email = req.email.strip().lower()
+    user = await UsersRepository.find_one({"email": clean_email})
     if not user or not verify_password(req.password, user.get("password_hash", "")):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

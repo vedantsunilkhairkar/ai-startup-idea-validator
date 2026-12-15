@@ -3,8 +3,13 @@
  * Supports Authentication, Validation Pipeline, Past Ideas Archive, and Google Trends.
  */
 
-export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000/api";
+function resolveApiBaseUrl(): string {
+  const raw = import.meta.env.VITE_API_BASE_URL?.trim().replace(/\/+$/, "");
+  if (!raw) return "http://localhost:8000/api";
+  return raw.endsWith("/api") ? raw : `${raw}/api`;
+}
+
+export const API_BASE_URL = resolveApiBaseUrl();
 
 const TOKEN_KEY = "antigravity_auth_token";
 const USER_KEY = "antigravity_auth_user";
@@ -183,10 +188,17 @@ async function request<T>(
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const response = await fetch(url, {
-    ...options,
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error(
+      `Unable to reach the backend server (${API_BASE_URL}). Please ensure the backend is running or waking up and try again.`
+    );
+  }
 
   if (!response.ok) {
     let errorDetail = `Request failed with status ${response.status}`;
